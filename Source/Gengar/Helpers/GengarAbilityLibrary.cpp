@@ -8,6 +8,7 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
+#include "GameplayEffect.h"
 
 UAbilitySystemComponent* UGengarAbilityLibrary::ResolveAbilitySystemComponent(AActor* Actor)
 {
@@ -36,6 +37,42 @@ UAbilitySystemComponent* UGengarAbilityLibrary::ResolveAbilitySystemComponent(AA
     }
 
     return nullptr;
+}
+
+bool UGengarAbilityLibrary::CanAffordGameplayEffectCost(UAbilitySystemComponent* AbilitySystemComponent,
+                                                        TSubclassOf<UGameplayEffect> CostEffect, float Level)
+{
+    if (!IsValid(AbilitySystemComponent) || !AbilitySystemComponent->IsRegistered()
+        || !AbilitySystemComponent->AbilityActorInfo.IsValid() || !FMath::IsFinite(Level) || Level < 0.f)
+    {
+        return false;
+    }
+
+    const auto* EffectClass = CostEffect.Get();
+    if (!IsValid(EffectClass)
+        || EffectClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+    {
+        return false;
+    }
+
+    const auto* Effect = CostEffect.GetDefaultObject();
+    for (const auto& Modifier : Effect->Modifiers)
+    {
+        if (Modifier.ModifierOp != EGameplayModOp::Additive)
+        {
+            continue;
+        }
+
+        // GAS performs a checked read from the target AttributeSet for each additive modifier.
+        const auto& Attribute = Modifier.Attribute;
+        if (!Attribute.IsValid() || Attribute.IsSystemAttribute()
+            || !IsValid(AbilitySystemComponent->GetAttributeSet(Attribute.GetAttributeSetClass())))
+        {
+            return false;
+        }
+    }
+
+    return AbilitySystemComponent->CanApplyAttributeModifiers(Effect, Level, AbilitySystemComponent->MakeEffectContext());
 }
 
 void UGengarAbilityLibrary::InitAbilityActorInfo(UAbilitySystemComponent* AbilitySystemComponent, AActor* Owner,

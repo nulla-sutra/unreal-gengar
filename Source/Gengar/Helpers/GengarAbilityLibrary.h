@@ -8,6 +8,7 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "GengarAbilityLibrary.generated.h"
 
+class UGameplayEffect;
 struct FGameplayAbilitySpecHandle;
 struct FGameplayEventData;
 
@@ -25,6 +26,11 @@ public:
     /** Resolve through GAS first; a Pawn's PlayerState does not require a local PlayerController. */
     UFUNCTION(BlueprintPure, Category="Gengar Ability")
     static UAbilitySystemComponent* ResolveAbilitySystemComponent(AActor* Actor);
+
+    /** Checks an explicit cost effect's additive modifiers at Level. A missing effect or required set returns false. */
+    UFUNCTION(BlueprintPure, Category="Gengar Ability")
+    static bool CanAffordGameplayEffectCost(UAbilitySystemComponent* AbilitySystemComponent,
+                                            TSubclassOf<UGameplayEffect> CostEffect, float Level);
 
     /** Initializes local GAS actor references on authority and clients; ability grants remain server-owned. */
     UFUNCTION(BlueprintCallable, Category="Gengar Ability")
