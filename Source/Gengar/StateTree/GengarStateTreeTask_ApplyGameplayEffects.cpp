@@ -36,7 +36,7 @@ EStateTreeRunStatus UGengarStateTreeTask_ApplyGameplayEffects::EnterState(FState
     }
 
     // GE callbacks can stop or reenter the tree and replace this task's bound inputs.
-    const auto EffectClasses = Effects;
+    const TArray<FGengarGameplayEffectApplication, TInlineAllocator<4>> Applications(EffectApplications);
     const auto EffectLevel = Level;
     const TWeakObjectPtr<UGameplayAbility> RunningAbility(Ability.Get());
     auto* OwnerAbility = RunningAbility.Get();
@@ -60,19 +60,34 @@ EStateTreeRunStatus UGengarStateTreeTask_ApplyGameplayEffects::EnterState(FState
     {
         return EStateTreeRunStatus::Failed;
     }
-    for (const auto& EffectClass : EffectClasses)
+    for (const auto& Application : Applications)
     {
-        const auto* Class = EffectClass.Get();
+        const auto* Class = Application.EffectClass.Get();
         if (!IsValid(Class) || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
         {
             return EStateTreeRunStatus::Failed;
+        }
+        for (const auto& Value : Application.SetByCaller)
+        {
+            const auto bHasTag = Value.Tag.IsValid();
+            const auto bHasDataName = !Value.DataName.IsNone();
+            if (bHasTag == bHasDataName || !FMath::IsFinite(Value.Magnitude))
+            {
+#if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
+                UE_LOG(LogTemp, Warning,
+                    TEXT("Gengar Apply Gameplay Effects requires exactly one SetByCaller key and a finite magnitude for %s."),
+                    *GetNameSafe(Class));
+#endif
+                return EStateTreeRunStatus::Failed;
+            }
         }
     }
 
     const auto bAuthority = ExpectedOwner->GetNetMode() != NM_Client && ExpectedOwner->HasAuthority();
     // Borrow the action's scoped key, never the activation key that may already have been acknowledged.
     const auto ActionPredictionKey = ExpectedAsc->GetPredictionKeyForNewAction();
-    if (!bAuthority && (!ActorInfo->IsLocallyControlled() || !ActionPredictionKey.IsValidForMorePrediction()))
+    if (!bAuthority
+        && (bAuthorityOnly || !ActorInfo->IsLocallyControlled() || !ActionPredictionKey.IsValidForMorePrediction()))
     {
         return EStateTreeRunStatus::Running;
     }
@@ -93,7 +108,7 @@ EStateTreeRunStatus UGengarStateTreeTask_ApplyGameplayEffects::EnterState(FState
             && CurrentAbility->GetCurrentActivationInfo().GetActivationPredictionKey() == ExpectedPredictionKey;
     };
 
-    for (const auto& EffectClass : EffectClasses)
+    for (const auto& Application : Applications)
     {
         if (!IsCurrentAbilityContext())
         {
@@ -101,7 +116,7 @@ EStateTreeRunStatus UGengarStateTreeTask_ApplyGameplayEffects::EnterState(FState
         }
 
         // Use the ability's native path to preserve its context, source tags, SetByCaller values and spec hooks.
-        const auto Spec = RunningAbility->MakeOutgoingGameplayEffectSpec(EffectClass, EffectLevel);
+        const auto Spec = RunningAbility->MakeOutgoingGameplayEffectSpec(Application.EffectClass, EffectLevel);
         if (!bActive || ActivationSerial != EntrySerial)
         {
             return EStateTreeRunStatus::Running;
@@ -122,6 +137,17 @@ EStateTreeRunStatus UGengarStateTreeTask_ApplyGameplayEffects::EnterState(FState
         {
             // GAS does not predict periodic effects; their authority application must not fail the local state.
             continue;
+        }
+        for (const auto& Value : Application.SetByCaller)
+        {
+            if (Value.Tag.IsValid())
+            {
+                Spec.Data->SetSetByCallerMagnitude(Value.Tag, Value.Magnitude);
+            }
+            else
+            {
+                Spec.Data->SetSetByCallerMagnitude(Value.DataName, Value.Magnitude);
+            }
         }
 
         // The ability's apply wrapper is protected; preserve its cue batching and prediction key via public ASC APIs.

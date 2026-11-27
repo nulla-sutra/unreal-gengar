@@ -4,11 +4,42 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/StateTreeTaskBlueprintBase.h"
+#include "GameplayTagContainer.h"
 #include "Templates/SubclassOf.h"
 #include "GengarStateTreeTask_ApplyGameplayEffects.generated.h"
 
 class UGameplayAbility;
 class UGameplayEffect;
+
+USTRUCT(BlueprintType)
+struct GENGAR_API FGengarGameplayEffectSetByCallerValue
+{
+    GENERATED_BODY()
+
+    /** Set either Tag or DataName for this value. */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Parameter)
+    FGameplayTag Tag;
+
+    /** Name used by Gameplay Effects configured with a SetByCaller DataName. */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Parameter)
+    FName DataName = NAME_None;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Parameter)
+    float Magnitude = 0.f;
+};
+
+USTRUCT(BlueprintType)
+struct GENGAR_API FGengarGameplayEffectApplication
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Parameter, meta=(AllowAbstract="false"))
+    TSubclassOf<UGameplayEffect> EffectClass;
+
+    /** Optional magnitude overrides for this application only. */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Parameter)
+    TArray<FGengarGameplayEffectSetByCallerValue> SetByCaller;
+};
 
 /**
  * Applies effects through the running ability once per state entry, on authority or in an existing owner prediction window.
@@ -28,13 +59,17 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Context)
     TObjectPtr<UGameplayAbility> Ability;
 
-    /** Applied in order, including repeated classes; native GE stacking and refresh rules still apply. */
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Parameter, meta=(AllowAbstract="false"))
-    TArray<TSubclassOf<UGameplayEffect>> Effects;
+    /** Applied in order. Repeated classes create distinct specs with their own magnitudes. */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Parameter)
+    TArray<FGengarGameplayEffectApplication> EffectApplications;
 
     /** Gameplay Effect level, independent of the ability level recorded in its effect context. */
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Parameter, meta=(ClampMin="0.0"))
     float Level = 1.f;
+
+    /** Skip applying effects on clients even when a local prediction window is open. */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Parameter)
+    bool bAuthorityOnly = false;
 
 protected:
     virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context,
