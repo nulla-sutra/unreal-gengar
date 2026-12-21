@@ -16,6 +16,28 @@ Gengar 优先复用原生 ASC、GA、GE、GameplayCue、EffectContext 及相关�
 
 ASC 无效、未选择属性或 ASC 缺少对应 AttributeSet 时，输出为 `0`。因此，`== 0` 这类条件在属性缺失时也可能成立。
 
+## StateTree 的 Gameplay Effect 消耗
+
+`Gameplay Effect Cost (Gengar)` 用作必须通过的 AND 进入条件。绑定 `AbilitySystemComponent`，选择 `CostEffect` 并设置 `Level`（默认 1）。只在此处配置一次消耗，同一状态不要再用任务重复施加该效果。
+
+`TestCondition` 调用 `UGengarAbilityLibrary::CanAffordGameplayEffectCost`，只检查当前资源，不预留或扣费。组件、效果、等级或所需属性集无效时返回 false。使用 Instant 效果，每种资源合并为一条加法修改器。原生预检不会提供 SetByCaller 数值，也不会执行 Execution Calculation。
+
+状态真正进入时，条件的 `EnterState` 在同一状态的任务之前执行。服务端用 ASC 创建效果上下文并向自身施加该 GE，不再检查余额，不依赖运行中的 GA。持续状态重选不重复扣费，退出后重新进入会再次扣费。退出或后续任务失败时不退款。
+
+使用方须保证选择与进入之间的退出逻辑、父状态任务等不会改变可用资源或消耗配置。避免 OR 分支、跳过前置检查的强制进入和转场条件。引擎按状态派发进入回调，无法根据某个 OR 分支的求值结果决定扣费。若 GE 被拒绝，条件的进入回调无法返回失败来阻止后续任务。
+
+旧节点与实例数据通过结构体重定向迁移。新模块加载后需要重新编译并保存使用该条件的 StateTree，编译器才会记录进入回调。以上为源码约定，尚未通过新模块的运行验证。
+
+## StateTree 的 Gameplay Effect 冷却
+
+`Gameplay Effect Cooldown (Gengar)` 用作必须通过的 AND 进入条件。绑定自身的 `AbilitySystemComponent`，选择 `CooldownEffect`，将 `Level` 设为施加等级（默认 1）。冷却 GE 使用 Has Duration，并至少授予一个标签。时长和标签均由 GE 配置。
+
+`TestCondition` 读取 GE 的 `GetGrantedTags()`。ASC 已持有任一匹配标签时，状态选择失败。不同 GE 可通过共同授予的标签共享冷却。ASC、GE 或等级无效时检查失败。选择阶段不施加效果。
+
+状态真正进入时，`EnterState` 在同一状态的任务之前由服务端向自身施加一次 GE。持续状态重选不刷新冷却。退出状态或后续任务失败时，已施加的冷却继续生效。不要再用任务重复施加该 GE。
+
+避免把该条件用于 OR 分支、转场条件或跳过前置检查的强制进入。进入回调不再检查 ASC 是否持有冷却标签，也无法在 GE 拒绝应用时阻止后续任务。以上为源码约定，尚未构建或运行验证。
+
 ## GameplayCue 接入组件
 
 `Gengar` 模块的 `UGengarGameplayCueComponent` 位于 `Source/Gengar/GameplayCues/`，是蓝图可添加的原生 ActorComponent。角色蓝图的组件模板通过唯一的 `GameplayCueSet` 字段选择共享的原生 `UGameplayCueSet` 资产；映射条目使用原生 `GameplayCueData`，不添加 `HitCueClass` 等按事件扩展的字段。
