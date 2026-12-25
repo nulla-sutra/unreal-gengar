@@ -8,6 +8,7 @@
 #include "Templates/SubclassOf.h"
 #include "GengarStateTreeTask_ApplyGameplayEffects.generated.h"
 
+class UAbilitySystemComponent;
 class UGameplayAbility;
 class UGameplayEffect;
 
@@ -42,7 +43,7 @@ struct GENGAR_API FGengarGameplayEffectApplication
 };
 
 /**
- * Applies effects through the running ability once per state entry, on authority or in an existing owner prediction window.
+ * Applies effects to the bound ASC once per state entry, on authority or in an existing owner prediction window.
  * No prediction window means clients skip the batch; periodic effects are skipped only on clients.
  * GAS owns stacking, duration, prediction reconciliation and replication; state exit does not remove effects.
  * Application failures stop the batch without undoing effects already applied.
@@ -55,8 +56,12 @@ class GENGAR_API UGengarStateTreeTask_ApplyGameplayEffects : public UStateTreeTa
 public:
     explicit UGengarStateTreeTask_ApplyGameplayEffects(const FObjectInitializer& ObjectInitializer);
 
-    /** Bind the running Ability context; its ASC supplies the target and native effect replication. */
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Context)
+    /** Bind the target ASC directly for trees that run outside an ability. */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Input, meta=(Optional))
+    TObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
+
+    /** An explicit ability binding takes precedence to preserve ability-specific spec hooks. */
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Input, meta=(Optional))
     TObjectPtr<UGameplayAbility> Ability;
 
     /** Applied in order. Repeated classes create distinct specs with their own magnitudes. */

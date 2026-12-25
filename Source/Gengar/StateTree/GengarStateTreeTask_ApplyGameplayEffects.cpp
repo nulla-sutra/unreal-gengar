@@ -40,13 +40,16 @@ EStateTreeRunStatus UGengarStateTreeTask_ApplyGameplayEffects::EnterState(FState
     const auto EffectLevel = Level;
     const TWeakObjectPtr<UGameplayAbility> RunningAbility(Ability.Get());
     auto* OwnerAbility = RunningAbility.Get();
-    if (!IsValid(OwnerAbility) || !OwnerAbility->IsInstantiated() || !OwnerAbility->IsActive()
-        || !FMath::IsFinite(EffectLevel) || EffectLevel < 0.f)
+    const bool bUseAbility = Ability != nullptr;
+    if (!FMath::IsFinite(EffectLevel) || EffectLevel < 0.f
+        || (bUseAbility && (!OwnerAbility || !OwnerAbility->IsInstantiated() || !OwnerAbility->IsActive()))
+        || (!bUseAbility && !IsValid(AbilitySystemComponent)))
     {
         return EStateTreeRunStatus::Failed;
     }
-    const auto* ActorInfo = OwnerAbility->GetCurrentActorInfo();
-    if (!ActorInfo || !ActorInfo->AbilitySystemComponent.IsValid() || !ActorInfo->OwnerActor.IsValid())
+    const auto* ActorInfo = bUseAbility ? OwnerAbility->GetCurrentActorInfo() : AbilitySystemComponent->AbilityActorInfo.Get();
+    if (!ActorInfo || !ActorInfo->AbilitySystemComponent.IsValid() || !ActorInfo->OwnerActor.IsValid()
+        || (!bUseAbility && ActorInfo->AbilitySystemComponent.Get() != AbilitySystemComponent.Get()))
     {
         return EStateTreeRunStatus::Failed;
     }
@@ -54,9 +57,10 @@ EStateTreeRunStatus UGengarStateTreeTask_ApplyGameplayEffects::EnterState(FState
     const auto ExpectedAsc = ActorInfo->AbilitySystemComponent;
     const auto ExpectedOwner = ActorInfo->OwnerActor;
     const auto ExpectedAvatar = ActorInfo->AvatarActor;
-    const auto ExpectedHandle = OwnerAbility->GetCurrentAbilitySpecHandle();
-    const auto ExpectedPredictionKey = OwnerAbility->GetCurrentActivationInfo().GetActivationPredictionKey();
-    if (!ExpectedHandle.IsValid())
+    const auto ExpectedHandle = bUseAbility ? OwnerAbility->GetCurrentAbilitySpecHandle() : FGameplayAbilitySpecHandle();
+    const auto ExpectedPredictionKey = bUseAbility
+        ? OwnerAbility->GetCurrentActivationInfo().GetActivationPredictionKey() : FPredictionKey();
+    if (bUseAbility && !ExpectedHandle.IsValid())
     {
         return EStateTreeRunStatus::Failed;
     }
@@ -92,42 +96,43 @@ EStateTreeRunStatus UGengarStateTreeTask_ApplyGameplayEffects::EnterState(FState
         return EStateTreeRunStatus::Running;
     }
 
-    const auto IsCurrentAbilityContext = [&]()
+    const auto IsCurrentContext = [&]()
     {
         const auto* CurrentAbility = RunningAbility.Get();
-        if (!IsValid(CurrentAbility) || !CurrentAbility->IsActive()
-            || !ExpectedAsc.IsValid() || !ExpectedOwner.IsValid())
+        if (!ExpectedAsc.IsValid() || !ExpectedOwner.IsValid()
+            || (bUseAbility && (!CurrentAbility || !CurrentAbility->IsActive())))
         {
             return false;
         }
-        const auto* CurrentInfo = CurrentAbility->GetCurrentActorInfo();
+        const auto* CurrentInfo = bUseAbility ? CurrentAbility->GetCurrentActorInfo() : ExpectedAsc->AbilityActorInfo.Get();
         return CurrentInfo && CurrentInfo->AbilitySystemComponent == ExpectedAsc
             && CurrentInfo->OwnerActor == ExpectedOwner && CurrentInfo->AvatarActor == ExpectedAvatar
             && (bAuthority ? ExpectedOwner->HasAuthority() : CurrentInfo->IsLocallyControlled())
-            && CurrentAbility->GetCurrentAbilitySpecHandle() == ExpectedHandle
-            && CurrentAbility->GetCurrentActivationInfo().GetActivationPredictionKey() == ExpectedPredictionKey;
+            && (!bUseAbility || (CurrentAbility->GetCurrentAbilitySpecHandle() == ExpectedHandle
+                && CurrentAbility->GetCurrentActivationInfo().GetActivationPredictionKey() == ExpectedPredictionKey));
     };
 
     for (const auto& Application : Applications)
     {
-        if (!IsCurrentAbilityContext())
+        if (!IsCurrentContext())
         {
             return EStateTreeRunStatus::Failed;
         }
 
-        // Use the ability's native path to preserve its context, source tags, SetByCaller values and spec hooks.
-        const auto Spec = RunningAbility->MakeOutgoingGameplayEffectSpec(Application.EffectClass, EffectLevel);
+        const auto Spec = bUseAbility
+            ? RunningAbility->MakeOutgoingGameplayEffectSpec(Application.EffectClass, EffectLevel)
+            : ExpectedAsc->MakeOutgoingSpec(Application.EffectClass, EffectLevel, ExpectedAsc->MakeEffectContext());
         if (!bActive || ActivationSerial != EntrySerial)
         {
             return EStateTreeRunStatus::Running;
         }
-        if (!Spec.IsValid() || !IsCurrentAbilityContext())
+        if (!Spec.IsValid() || !IsCurrentContext())
         {
             return EStateTreeRunStatus::Failed;
         }
         auto* Asc = ExpectedAsc.Get();
-        const auto ActivationInfo = RunningAbility->GetCurrentActivationInfo();
-        if (!Asc->HasAuthorityOrPredictionKey(&ActivationInfo)
+        const auto ActivationInfo = bUseAbility ? RunningAbility->GetCurrentActivationInfo() : FGameplayAbilityActivationInfo();
+        if ((bUseAbility && !Asc->HasAuthorityOrPredictionKey(&ActivationInfo))
             || (!bAuthority && (!Asc->GetPredictionKeyForNewAction().IsValidForMorePrediction()
                 || Asc->GetPredictionKeyForNewAction() != ActionPredictionKey)))
         {

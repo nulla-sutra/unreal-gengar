@@ -28,6 +28,12 @@ ASC 无效、未选择属性或 ASC 缺少对应 AttributeSet 时，输出为 `0
 
 旧节点与实例数据通过结构体重定向迁移。新模块加载后需要重新编译并保存使用该条件的 StateTree，编译器才会记录进入回调。以上为源码约定，尚未通过新模块的运行验证。
 
+## StateTree 向自身施加 Gameplay Effect
+
+`Apply Gameplay Effects (Gengar)` 的 `AbilitySystemComponent` 输入可直接绑定到树的 ASC。节点在进入状态时按配置顺序构造并施加效果，保留每项的 SetByCaller 参数。服务器负责结算。客户端只有在已有可用的 GAS 预测窗口且允许预测时才施加非周期效果。
+
+使用能力上下文的树可显式绑定 `Ability`，此时优先用该活动能力构造 Spec。两种输入都未绑定时任务失败。退出状态不会自动移除已生效的效果。
+
 ## StateTree 的 Gameplay Effect 冷却
 
 `Gameplay Effect Cooldown (Gengar)` 用作必须通过的 AND 进入条件。绑定自身的 `AbilitySystemComponent`，选择 `CooldownEffect`，将 `Level` 设为施加等级（默认 1）。冷却 GE 使用 Has Duration，并至少授予一个标签。时长和标签均由 GE 配置。
